@@ -3,6 +3,7 @@ name: Build browser extensions
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -60,3 +61,82 @@ jobs:
           name: firefox
           path: dist/learn-in-english-firefox.zip
           if-no-files-found: error
+
+  publish-edge:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    environment: edge-store
+    timeout-minutes: 20
+    concurrency:
+      group: edge-store-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chromium
+          path: dist
+      - name: Upload and submit Edge extension
+        env:
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_CLIENT_SECRET: ${{ secrets.EDGE_CLIENT_SECRET }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, uuid
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+          from zipfile import ZipFile
+
+          package = Path("dist/learn-in-english-chromium.zip")
+          with ZipFile(package) as z:
+              version = json.loads(z.read("manifest.json"))["version"]
+          if os.environ["GITHUB_REF_NAME"] != "v" + version:
+              raise SystemExit("Tag must match manifest version")
+          for key in ("EDGE_CLIENT_ID", "EDGE_CLIENT_SECRET", "EDGE_PRODUCT_ID"):
+              if not os.environ.get(key):
+                  raise SystemExit(f"Missing environment secret: {key}")
+          product = str(uuid.UUID(os.environ["EDGE_PRODUCT_ID"]))
+          base = f"https://api.addons.microsoftedge.microsoft.com/v1/products/{product}/submissions"
+          headers = {
+              "Authorization": "ApiKey " + os.environ["EDGE_CLIENT_SECRET"],
+              "X-ClientID": os.environ["EDGE_CLIENT_ID"],
+          }
+
+          def request(url, method="GET", data=None, content_type=None):
+              h = dict(headers)
+              if content_type:
+                  h["Content-Type"] = content_type
+              try:
+                  with urlopen(Request(url, data=data, headers=h, method=method), timeout=90) as response:
+                      return response.status, response.headers, response.read()
+              except HTTPError as exc:
+                  raise SystemExit(f"Edge API {method} failed: HTTP {exc.code}")
+
+          def start(url, data, content_type):
+              status, h, _ = request(url, "POST", data, content_type)
+              if status != 202:
+                  raise SystemExit(f"Expected HTTP 202, received {status}")
+              return str(uuid.UUID(h["Location"].rstrip("/").split("/")[-1]))
+
+          def wait(url, label):
+              for _ in range(40):
+                  _, _, body = request(url)
+                  result = json.loads(body)
+                  state = result.get("status")
+                  print(f"{label}: {state}", flush=True)
+                  if state == "Succeeded":
+                      return
+                  if state != "InProgress":
+                      raise SystemExit(f"{label} failed: {result.get('errorCode')}")
+                  time.sleep(10)
+              raise SystemExit(f"{label} timed out; inspect Partner Center before retrying")
+
+          upload = start(base + "/draft/package", package.read_bytes(), "application/zip")
+          wait(base + "/draft/package/operations/" + upload, "Package upload")
+          notes = json.dumps({"notes": f"Extension update {version}"}).encode()
+          submission = start(base, notes, "application/json")
+          wait(base + "/operations/" + submission, "Certification submission")
+          print("Submitted to Microsoft for certification; store approval is separate.")
+          PY
