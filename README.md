@@ -6,6 +6,10 @@ Automatically redirects Microsoft Learn pages to English (`en-us`). No configura
 
 ## Installation (Microsoft Edge)
 
+[**Install from the Microsoft Edge Add-ons Store**](https://microsoftedge.microsoft.com/addons/detail/learn-in-english/hgjfifnabakmkknelejkapebchhjlnab)
+
+### Manual installation
+
 1. [Download the ZIP](https://github.com/f-marschall/ms-language-switcher/archive/refs/heads/main.zip) and extract it.
 2. Open `edge://extensions/` in Microsoft Edge.
 3. Enable **Developer mode**.
