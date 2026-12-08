@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Learn in English",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Automatically redirects localized Microsoft Learn pages to English.",
   "permissions": [
     "declarativeNetRequest"
@@ -17,5 +17,8 @@
         "path": "rules.json"
       }
     ]
+  },
+  "icons": {
+    "128": "assets/logo-128.png"
   }
 }
